@@ -1,0 +1,365 @@
+/* clinic_patients.c
+   Gerenciamento de Pacientes - Lista Encadeada Dinâmica
+   Autor: [Colocar nomes do grupo]
+   Compile: gcc -std=c11 -Wall -Wextra -o clinic_patients clinic_patients.c
+*/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_NAME 100
+#define MAX_CPF 16
+#define MAX_PHONE 20
+#define MAX_BLOOD 4
+#define MAX_PATIENTS 100
+#define DATAFILE "patients.csv"
+
+typedef struct Patient {
+    int id;
+    char name[MAX_NAME];
+    int age;
+    char cpf[MAX_CPF];
+    char phone[MAX_PHONE];
+    char blood_type[MAX_BLOOD];
+    float weight;
+    int has_insurance; // 0/1
+    struct Patient *next;
+} Patient;
+
+/* Protótipos */
+Patient* load_from_file(const char *filename);
+int save_to_file(const char *filename, Patient *head);
+void free_list(Patient *head);
+int count_patients(Patient *head);
+Patient* find_patient(Patient *head, int id);
+int insert_patient_ordered(Patient **head, Patient *p);
+int remove_patient(Patient **head, int id);
+void list_patients(Patient *head);
+Patient* create_patient_from_input();
+void update_patient(Patient *p);
+void flush_input();
+void pause_and_clear();
+
+/* Implementação */
+
+void flush_input() {
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF) {}
+}
+
+void pause_and_clear() {
+    printf("\nPressione ENTER para continuar...");
+    getchar();
+    // system("clear"); // opcional
+}
+
+Patient* create_patient_from_input() {
+    Patient *p = (Patient*) malloc(sizeof(Patient));
+    if (!p) {
+        printf("Erro de alocação.\n");
+        return NULL;
+    }
+    memset(p, 0, sizeof(Patient));
+    printf("Digite o ID (inteiro): ");
+    if (scanf("%d", &p->id) != 1) { flush_input(); free(p); return NULL; }
+    flush_input();
+
+    printf("Nome: ");
+    fgets(p->name, MAX_NAME, stdin);
+    p->name[strcspn(p->name, "\n")] = 0;
+
+    printf("Idade: ");
+    if (scanf("%d", &p->age) != 1) { flush_input(); free(p); return NULL; }
+    flush_input();
+
+    printf("CPF (apenas dígitos): ");
+    fgets(p->cpf, MAX_CPF, stdin);
+    p->cpf[strcspn(p->cpf, "\n")] = 0;
+
+    printf("Telefone: ");
+    fgets(p->phone, MAX_PHONE, stdin);
+    p->phone[strcspn(p->phone, "\n")] = 0;
+
+    printf("Tipo sanguíneo (ex: A+, O-): ");
+    fgets(p->blood_type, MAX_BLOOD, stdin);
+    p->blood_type[strcspn(p->blood_type, "\n")] = 0;
+
+    printf("Peso (kg): ");
+    if (scanf("%f", &p->weight) != 1) { flush_input(); free(p); return NULL; }
+    flush_input();
+
+    printf("Possui convênio? (1=Sim, 0=Não): ");
+    if (scanf("%d", &p->has_insurance) != 1) { flush_input(); free(p); return NULL; }
+    flush_input();
+
+    p->next = NULL;
+    return p;
+}
+
+int count_patients(Patient *head) {
+    int cnt = 0;
+    for (Patient *q = head; q; q = q->next) cnt++;
+    return cnt;
+}
+
+Patient* find_patient(Patient *head, int id) {
+    for (Patient *q = head; q; q = q->next) {
+        if (q->id == id) return q;
+    }
+    return NULL;
+}
+
+/* Insere mantendo ordenação por id; retorna 1 sucesso, 0 falha (duplicado ou limite) */
+int insert_patient_ordered(Patient **head, Patient *p) {
+    if (!p) return 0;
+    int total = count_patients(*head);
+    if (total >= MAX_PATIENTS) {
+        printf("Não é possível inserir: capacidade máxima de %d pacientes atingida.\n", MAX_PATIENTS);
+        free(p);
+        return 0;
+    }
+    if (find_patient(*head, p->id)) {
+        printf("ID já cadastrado (%d). Inclusão recusada.\n", p->id);
+        free(p);
+        return 0;
+    }
+    if (*head == NULL || p->id < (*head)->id) {
+        p->next = *head;
+        *head = p;
+        return 1;
+    }
+    Patient *prev = *head;
+    Patient *cur = (*head)->next;
+    while (cur && cur->id < p->id) {
+        prev = cur;
+        cur = cur->next;
+    }
+    p->next = cur;
+    prev->next = p;
+    return 1;
+}
+
+/* Remove paciente por id; retorna 1 se removido, 0 se não encontrado */
+int remove_patient(Patient **head, int id) {
+    if (!*head) return 0;
+    Patient *cur = *head;
+    Patient *prev = NULL;
+    while (cur && cur->id != id) {
+        prev = cur;
+        cur = cur->next;
+    }
+    if (!cur) return 0;
+    if (!prev) *head = cur->next;
+    else prev->next = cur->next;
+    free(cur);
+    return 1;
+}
+
+void list_patients(Patient *head) {
+    if (!head) {
+        printf("Nenhum paciente cadastrado.\n");
+        return;
+    }
+    printf("Lista de pacientes (ordenada por ID):\n");
+    for (Patient *q = head; q; q = q->next) {
+        printf("ID: %d | Nome: %s | Idade: %d | CPF: %s | Fone: %s | Sangue: %s | Peso: %.2f | Convênio: %s\n",
+               q->id, q->name, q->age, q->cpf, q->phone, q->blood_type, q->weight, q->has_insurance ? "Sim" : "Não");
+    }
+}
+
+/* Atualiza paciente (substitui campos) */
+void update_patient(Patient *p) {
+    if (!p) return;
+    printf("Atualizando paciente ID %d (pressione ENTER para manter o valor atual)\n", p->id);
+    char buffer[200];
+
+    printf("Nome atual: %s\nNovo nome: ", p->name);
+    fgets(buffer, sizeof(buffer), stdin);
+    if (buffer[0] != '\n') {
+        buffer[strcspn(buffer, "\n")] = 0;
+        strncpy(p->name, buffer, MAX_NAME-1);
+        p->name[MAX_NAME-1] = 0;
+    }
+
+    printf("Idade atual: %d\nNova idade (ou ENTER): ", p->age);
+    fgets(buffer, sizeof(buffer), stdin);
+    if (buffer[0] != '\n') {
+        p->age = atoi(buffer);
+    }
+
+    printf("CPF atual: %s\nNovo CPF: ", p->cpf);
+    fgets(buffer, sizeof(buffer), stdin);
+    if (buffer[0] != '\n') {
+        buffer[strcspn(buffer, "\n")] = 0;
+        strncpy(p->cpf, buffer, MAX_CPF-1);
+        p->cpf[MAX_CPF-1] = 0;
+    }
+
+    printf("Telefone atual: %s\nNovo telefone: ", p->phone);
+    fgets(buffer, sizeof(buffer), stdin);
+    if (buffer[0] != '\n') {
+        buffer[strcspn(buffer, "\n")] = 0;
+        strncpy(p->phone, buffer, MAX_PHONE-1);
+        p->phone[MAX_PHONE-1] = 0;
+    }
+
+    printf("Tipo sanguíneo atual: %s\nNovo tipo sanguíneo: ", p->blood_type);
+    fgets(buffer, sizeof(buffer), stdin);
+    if (buffer[0] != '\n') {
+        buffer[strcspn(buffer, "\n")] = 0;
+        strncpy(p->blood_type, buffer, MAX_BLOOD-1);
+        p->blood_type[MAX_BLOOD-1] = 0;
+    }
+
+    printf("Peso atual: %.2f\nNovo peso (ou ENTER): ", p->weight);
+    fgets(buffer, sizeof(buffer), stdin);
+    if (buffer[0] != '\n') {
+        p->weight = atof(buffer);
+    }
+
+    printf("Convênio atual: %s\nNovo (1=Sim,0=Não ou ENTER): ", p->has_insurance ? "Sim" : "Não");
+    fgets(buffer, sizeof(buffer), stdin);
+    if (buffer[0] != '\n') {
+        p->has_insurance = atoi(buffer) ? 1 : 0;
+    }
+
+    printf("Atualização concluída.\n");
+}
+
+int save_to_file(const char *filename, Patient *head) {
+    FILE *f = fopen(filename, "w");
+    if (!f) return 0;
+    // CSV header
+    fprintf(f, "id;name;age;cpf;phone;blood;weight;insurance\n");
+    for (Patient *q = head; q; q = q->next) {
+        // use ; as separator to avoid issues with commas in names
+        fprintf(f, "%d;%s;%d;%s;%s;%s;%.2f;%d\n",
+                q->id, q->name, q->age, q->cpf, q->phone, q->blood_type, q->weight, q->has_insurance);
+    }
+    fclose(f);
+    return 1;
+}
+
+Patient* load_from_file(const char *filename) {
+    FILE *f = fopen(filename, "r");
+    if (!f) return NULL;
+    char line[512];
+    Patient *head = NULL;
+    // read header
+    if (!fgets(line, sizeof(line), f)) { fclose(f); return NULL; }
+    while (fgets(line, sizeof(line), f)) {
+        Patient *p = (Patient*) malloc(sizeof(Patient));
+        if (!p) break;
+        memset(p, 0, sizeof(Patient));
+        // parse CSV with ; separator
+        char *tok = strtok(line, ";\n");
+        if (!tok) { free(p); continue; }
+        p->id = atoi(tok);
+
+        tok = strtok(NULL, ";\n"); if (!tok) { free(p); continue; } strncpy(p->name, tok, MAX_NAME-1);
+        tok = strtok(NULL, ";\n"); if (!tok) { free(p); continue; } p->age = atoi(tok);
+        tok = strtok(NULL, ";\n"); if (!tok) { free(p); continue; } strncpy(p->cpf, tok, MAX_CPF-1);
+        tok = strtok(NULL, ";\n"); if (!tok) { free(p); continue; } strncpy(p->phone, tok, MAX_PHONE-1);
+        tok = strtok(NULL, ";\n"); if (!tok) { free(p); continue; } strncpy(p->blood_type, tok, MAX_BLOOD-1);
+        tok = strtok(NULL, ";\n"); if (!tok) { free(p); continue; } p->weight = atof(tok);
+        tok = strtok(NULL, ";\n"); if (!tok) { p->has_insurance = 0; } else p->has_insurance = atoi(tok);
+
+        p->next = NULL;
+        // insert ordered
+        insert_patient_ordered(&head, p);
+    }
+    fclose(f);
+    return head;
+}
+
+void free_list(Patient *head) {
+    Patient *cur = head;
+    while (cur) {
+        Patient *tmp = cur;
+        cur = cur->next;
+        free(tmp);
+    }
+}
+
+/* Interface simples por menu */
+int main() {
+    Patient *head = NULL;
+    head = load_from_file(DATAFILE);
+    if (head) printf("Dados carregados do arquivo %s\n", DATAFILE);
+
+    int option = -1;
+    while (1) {
+        printf("\n==== Sistema de Gerenciamento de Pacientes ====\n");
+        printf("1. Inserir novo paciente\n");
+        printf("2. Listar pacientes\n");
+        printf("3. Buscar paciente por ID\n");
+        printf("4. Atualizar paciente\n");
+        printf("5. Remover paciente\n");
+        printf("6. Salvar em arquivo\n");
+        printf("7. Apagar todos os pacientes (permanente)\n");
+        printf("0. Sair\n");
+        printf("Escolha: ");
+        if (scanf("%d", &option) != 1) { flush_input(); option = -1; continue; }
+        flush_input();
+
+        if (option == 1) {
+            printf("Inserir novo paciente\n");
+            Patient *p = create_patient_from_input();
+            if (!p) { printf("Entrada inválida. Operação cancelada.\n"); continue; }
+            if (insert_patient_ordered(&head, p)) printf("Paciente cadastrado com sucesso. ID: %d\n", p->id);
+        } else if (option == 2) {
+            list_patients(head);
+        } else if (option == 3) {
+            printf("Digite o ID a buscar: ");
+            int id; if (scanf("%d", &id) != 1) { flush_input(); continue; } flush_input();
+            Patient *found = find_patient(head, id);
+            if (found) {
+                printf("Paciente encontrado:\n");
+                printf("ID: %d | Nome: %s | Idade: %d | CPF: %s | Fone: %s | Sangue: %s | Peso: %.2f | Convênio: %s\n",
+                       found->id, found->name, found->age, found->cpf, found->phone, found->blood_type,
+                       found->weight, found->has_insurance ? "Sim" : "Não");
+            } else {
+                printf("Paciente com ID %d não encontrado.\n", id);
+            }
+        } else if (option == 4) {
+            printf("Digite o ID a atualizar: ");
+            int id; if (scanf("%d", &id) != 1) { flush_input(); continue; } flush_input();
+            Patient *found = find_patient(head, id);
+            if (found) update_patient(found);
+            else printf("Paciente com ID %d não encontrado.\n", id);
+        } else if (option == 5) {
+            printf("Digite o ID a remover: ");
+            int id; if (scanf("%d", &id) != 1) { flush_input(); continue; } flush_input();
+            if (remove_patient(&head, id)) printf("Paciente removido com sucesso (ID %d).\n", id);
+            else printf("Paciente com ID %d não encontrado.\n", id);
+        } else if (option == 6) {
+            if (save_to_file(DATAFILE, head)) printf("Dados salvos em %s\n", DATAFILE);
+            else printf("Erro ao salvar em %s\n", DATAFILE);
+        } else if (option == 7) {
+            printf("Tem certeza que deseja apagar todos os pacientes? (1=Sim,0=Não): ");
+            int conf; if (scanf("%d", &conf) != 1) { flush_input(); continue; } flush_input();
+            if (conf == 1) {
+                free_list(head);
+                head = NULL;
+                printf("Todos os pacientes foram removidos.\n");
+            } else {
+                printf("Operação cancelada.\n");
+            }
+        } else if (option == 0) {
+            printf("Deseja salvar antes de sair? (1=Sim,0=Não): ");
+            int s; if (scanf("%d", &s) != 1) { flush_input(); s = 0; } flush_input();
+            if (s == 1) {
+                if (save_to_file(DATAFILE, head)) printf("Dados salvos em %s\n", DATAFILE);
+                else printf("Erro ao salvar em %s\n", DATAFILE);
+            }
+            break;
+        } else {
+            printf("Opção inválida.\n");
+        }
+    }
+
+    free_list(head);
+    printf("Encerrando.\n");
+    return 0;
+}
